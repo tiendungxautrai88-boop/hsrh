@@ -349,6 +349,7 @@
       width: 100%;
       height: 100%;
       border: 0;
+      display: block;
     }
 
     .watch-title {
@@ -446,6 +447,7 @@
       width: 100%;
       height: 100%;
       border: 0;
+      display: block;
     }
 
     .short-overlay {
@@ -706,7 +708,7 @@
   </div>
 
   <script>
-    const STORAGE_KEY = "rainbowtube_state_v2";
+    const STORAGE_KEY = "rainbowtube_state_v3";
     const CATEGORIES = ["Tất cả", "Trực tiếp", "Lập trình", "Âm nhạc", "Trò chơi", "Học tập"];
 
     const DEFAULT_VIDEOS = [
@@ -811,15 +813,24 @@
       } catch (e) {}
     }
 
-    // Gỡ hoàn toàn iframe đang phát để dừng luồng Live/video và giải phóng RAM
     function destroyActivePlayer() {
       const playerWrap = document.getElementById("mainPlayerWrap");
-      if (!playerWrap) return;
-      const oldIframe = playerWrap.querySelector("iframe");
-      if (oldIframe) {
-        oldIframe.src = "about:blank";
+      if (playerWrap) {
+        playerWrap.replaceChildren();
       }
+    }
+
+    function mountWatchIframe(item, autoplay = true) {
+      const playerWrap = document.getElementById("mainPlayerWrap");
+      if (!playerWrap || !item) return;
       playerWrap.replaceChildren();
+
+      const iframe = document.createElement("iframe");
+      iframe.src = getEmbedUrl(item, autoplay, false);
+      iframe.title = item.title;
+      iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
+      iframe.allowFullscreen = true;
+      playerWrap.appendChild(iframe);
     }
 
     function destroyAllShortsPlayers() {
@@ -828,9 +839,6 @@
         shortsObserver = null;
       }
       const shortsView = document.getElementById("shortsView");
-      shortsView.querySelectorAll("iframe").forEach((iframe) => {
-        iframe.src = "about:blank";
-      });
       shortsView.replaceChildren();
     }
 
@@ -981,11 +989,14 @@
       const item = state.videos.find((v) => v.id === videoId);
       if (!item) return;
 
-      // Gỡ player cũ trước khi nạp luồng/video mới
-      destroyActivePlayer();
       destroyAllShortsPlayers();
-
+      activeView = "watch";
       currentVideoId = item.id;
+
+      document.querySelectorAll(".nav-btn").forEach((btn) => {
+        btn.classList.remove("active");
+      });
+
       state.historyIds = [item.id, ...state.historyIds.filter((id) => id !== item.id)].slice(0, 30);
       saveState();
 
@@ -993,13 +1004,7 @@
       document.getElementById("shortsView").style.display = "none";
       document.getElementById("watchView").style.display = "block";
 
-      const playerWrap = document.getElementById("mainPlayerWrap");
-      const iframe = document.createElement("iframe");
-      iframe.src = getEmbedUrl(item, true, false);
-      iframe.title = item.title;
-      iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
-      iframe.allowFullscreen = true;
-      playerWrap.replaceChildren(iframe);
+      mountWatchIframe(item, true);
 
       const livePrefix = isLiveItem(item) ? "[LIVE] " : "";
       document.getElementById("watchTitle").textContent = `${livePrefix}${item.title}`;
@@ -1109,11 +1114,9 @@
                 iframe.src = `https://www.youtube.com/embed/${slot.dataset.ytId}?autoplay=1&mute=1&loop=1&playlist=${slot.dataset.ytId}&rel=0`;
                 iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
                 iframe.allowFullscreen = true;
-                slot.replaceChildren(iframe);
+                slot.appendChild(iframe);
               }
             } else {
-              const old = slot.querySelector("iframe");
-              if (old) old.src = "about:blank";
               slot.replaceChildren();
             }
           });
@@ -1135,7 +1138,6 @@
         btn.classList.toggle("active", btn.dataset.view === viewName);
       });
 
-      // Luôn gỡ iframe video dài/Live khi rời chế độ xem
       destroyActivePlayer();
 
       const homeView = document.getElementById("homeView");
@@ -1327,10 +1329,13 @@
       switchView(isLive ? "live" : "home");
     });
 
-    // Tự gỡ iframe khi ẩn tab trình duyệt trên điện thoại
+    // Khi ẩn trang thì gỡ iframe, khi quay lại trang xem video thì nạp lại iframe ngay
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden && activeView !== "shorts") {
-        destroyActivePlayer();
+      if (document.hidden) {
+        if (activeView === "watch") destroyActivePlayer();
+      } else if (activeView === "watch" && currentVideoId) {
+        const currentItem = state.videos.find((v) => v.id === currentVideoId);
+        if (currentItem) mountWatchIframe(currentItem, false);
       }
     });
 
